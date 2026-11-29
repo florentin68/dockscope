@@ -1667,7 +1667,7 @@ app.get('/api/containers/:id', async (req, res) => {
 
 const frontendBuildPath = path.join(__dirname, 'frontend', 'build');
 app.use(express.static(frontendBuildPath));
-app.get('*', (req, res, next) => {
+app.get('/{*path}', (req, res, next) => {
   if (req.path.startsWith('/api/')) {
     return res.status(404).json({ error: 'Route API introuvable' });
   }
