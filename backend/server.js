@@ -1604,11 +1604,27 @@ app.post('/api/portainer/services/:id/update', async (req, res) => {
 
 // Endpoint: Obtenir les endpoints Portainer
 app.get('/api/portainer/endpoints', async (req, res) => {
+  let target = 'URL invalide';
+  try {
+    const portainerUrl = config.portainer.url;
+    if (typeof portainerUrl !== 'string' || !portainerUrl.trim()) {
+      return res.status(400).json({ error: 'URL Portainer non configurée' });
+    }
+    const normalizedUrl = /^https?:\/\//i.test(portainerUrl) ? portainerUrl : `http://${portainerUrl}`;
+    target = new URL(normalizedUrl).host;
+  } catch (error) {
+    console.error('Test Portainer impossible: URL configurée invalide:', error.message);
+    return res.status(500).json({ error: 'URL Portainer configurée invalide' });
+  }
+
+  console.info(`Test Portainer demandé vers ${target}`);
   try {
     const endpoints = await portainerRequest('GET', 'endpoints');
+    const endpointCount = Array.isArray(endpoints) ? endpoints.length : 0;
+    console.info(`Test Portainer réussi vers ${target} (${endpointCount} endpoint(s))`);
     res.json({ success: true, endpoints });
   } catch (error) {
-    console.error('Erreur endpoints Portainer:', error);
+    console.error(`Test Portainer échoué vers ${target}:`, error);
     res.status(500).json({ error: error.message });
   }
 });

@@ -108,25 +108,21 @@ const SettingsModal = ({ open, onClose }) => {
     setSuccess(null);
 
     try {
-      // Vérifier la connexion à Portainer
-      if (config.portainer.url && config.portainer.apiKey) {
-        try {
-          const endpointsResponse = await axios.get(`${API_BASE}/portainer/endpoints`);
-          if (endpointsResponse.data.success) {
-            setSuccess(
-              'Pour activer l\'intégration Portainer, redémarrez l\'application avec les variables d\'environnement: ' +
-              'PORTAINER_URL=' + config.portainer.url +
-              ', PORTAINER_API_KEY=' + (config.portainer.apiKey ? '*****' : '<votre_api_key>')
-            );
-          }
-        } catch (testError) {
-          setError('Impossible de se connecter à Portainer. Vérifiez l\'URL et la clé API.');
-        }
+      if (config.portainer.configured) {
+        const endpointsResponse = await axios.get(`${API_BASE}/portainer/endpoints`);
+        setSuccess(
+          `Connexion réussie (${endpointsResponse.data.endpoints.length} endpoint(s)). ` +
+          'Le test utilise la configuration active du serveur; les champs saisis ici ne sont pas enregistrés.'
+        );
       } else {
-        setError('Veuillez fournir l\'URL et la clé API de Portainer');
+        setError(
+          'Portainer n’est pas configuré sur le serveur. Les champs saisis ici ne sont pas envoyés; ' +
+          'configurez config.yml ou les variables d’environnement puis redémarrez.'
+        );
       }
     } catch (err) {
-      setError(err.message);
+      const detail = err.response?.data?.error || err.message;
+      setError(`Échec du test Portainer: ${detail}`);
     } finally {
       setSaving(false);
     }
@@ -257,7 +253,7 @@ const SettingsModal = ({ open, onClose }) => {
                     Intégration Portainer
                   </Typography>
                   <Typography variant="body2" color="text.secondary" paragraph>
-                    Configurez l'intégration avec Portainer pour gérer les mises à jour des services via l'API Portainer.
+                    Le test utilise l'URL et la clé actives du serveur, pas les valeurs saisies ici. Pour les modifier, mettez à jour config.yml ou les variables d'environnement puis redémarrez.
                   </Typography>
                   
                   <form onSubmit={handlePortainerSubmit}>
@@ -347,7 +343,9 @@ const SettingsModal = ({ open, onClose }) => {
           variant="contained"
           disabled={saving}
         >
-          {saving ? 'Enregistrement...' : 'Enregistrer'}
+          {saving
+            ? activeTab === 1 ? 'Test en cours...' : 'Traitement...'
+            : activeTab === 1 ? 'Tester la connexion' : 'Enregistrer'}
         </Button>
       </DialogActions>
     </Dialog>
