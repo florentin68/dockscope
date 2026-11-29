@@ -61,6 +61,8 @@ docker stack deploy --with-registry-auth -c docker-compose.prod.yml services-upd
 
 L’interface et l’API seront accessibles sur le port `3000` de chaque nœud Swarm. Les identifiants de registry et de notifications peuvent aussi être fournis via les variables `DOCKERHUB_*`, `GITHUB_TOKEN`, `GITLAB_TOKEN`, `QUAY_TOKEN`, `TELEGRAM_*` et `GOTIFY_*`. Les variables de notification `TELEGRAM_ENABLED` et `GOTIFY_ENABLED` doivent valoir `true` pour les activer.
 
+Pour charger un fichier YAML sur un volume, placez `config.yml` dans le dossier hôte monté sur `/config` (le chemin attendu dans le conteneur est `/config/config.yml`) et montez-le en lecture seule, par exemple `- ${DOCKERDIR}/volumes/dockscope:/config:ro`. L’image exécute actuellement Node.js en root : un fichier appartenant à `root:root` avec le mode `600` est lisible par l’application. Les variables d’environnement non vides remplacent les valeurs du fichier. Les logs indiquent la source de chaque paramètre sans afficher sa valeur.
+
 Ce déploiement n’expose pas le socket Docker : il convient au mode Portainer. Pour le mode Docker local, il faut ajouter le montage `/var/run/docker.sock` au service et contraindre son placement à un nœud qui possède ce socket. En production, préférez des secrets Swarm aux variables d’environnement pour les clés sensibles.
 
 Les images Node utilisent Node 24 LTS et les installations Docker s’appuient sur les lockfiles (`npm ci`). Pour contrôler les dépendances avant une publication :

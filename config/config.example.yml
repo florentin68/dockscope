@@ -3,7 +3,7 @@
 # ============================================
 # Ce fichier contient TOUTES les configurations.
 # Copiez ce fichier en config.yml pour l'utiliser.
-# Les valeurs ici priment sur les variables d'environnement.
+# Les variables d'environnement non vides priment sur les valeurs du fichier.
 # Pour les variables d'environnement, utilisez le fichier .env
 
 portainer:

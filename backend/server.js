@@ -6,6 +6,17 @@ const http = require('http');
 const fs = require('fs');
 const path = require('path');
 const yaml = require('js-yaml');
+const util = require('util');
+
+for (const method of ['log', 'info', 'warn', 'error']) {
+  const original = console[method].bind(console);
+  console[method] = (...args) => {
+    const timestamp = new Date().toISOString();
+    for (const line of util.format(...args).split(/\r?\n/)) {
+      original(`[${timestamp}] ${line}`);
+    }
+  };
+}
 
 const app = express();
 const PORT = process.env.PORT || 3001;
@@ -28,62 +39,87 @@ let config = {
 
 // Charger la configuration depuis le fichier config.yml ou config.json
 function loadConfig() {
-  try {
-    const configYamlPath = path.join(__dirname, 'config', 'config.yml');
-    const configJsonPath = path.join(__dirname, 'config', 'config.json');
-    
-    let fileConfig = {};
-    
-    // Essayer de charger le YAML en premier
-    if (fs.existsSync(configYamlPath)) {
-      fileConfig = yaml.load(fs.readFileSync(configYamlPath, 'utf8'));
-      console.log('✓ Configuration chargée depuis config/config.yml');
+  const configPaths = [
+    '/config/config.yml',
+    '/config/config.json',
+    path.join(__dirname, 'config', 'config.yml'),
+    path.join(__dirname, 'config', 'config.json'),
+    path.join(__dirname, '..', 'config', 'config.yml'),
+    path.join(__dirname, '..', 'config', 'config.json')
+  ];
+  const configFilePath = configPaths.find(configPath => fs.existsSync(configPath));
+  let fileConfig = {};
+
+  if (configFilePath) {
+    console.log(`Lecture du fichier de configuration: ${configFilePath}`);
+    const contents = fs.readFileSync(configFilePath, 'utf8');
+    fileConfig = configFilePath.endsWith('.json')
+      ? JSON.parse(contents)
+      : yaml.load(contents);
+    fileConfig = fileConfig ?? {};
+
+    if (typeof fileConfig !== 'object' || Array.isArray(fileConfig)) {
+      throw new Error(`La configuration dans ${configFilePath} doit être un objet`);
     }
-    // Sinon essayer le JSON
-    else if (fs.existsSync(configJsonPath)) {
-      fileConfig = JSON.parse(fs.readFileSync(configJsonPath, 'utf8'));
-      console.log('✓ Configuration chargée depuis config/config.json');
-    }
-    
-    // Fusionner les variables d'environnement avec le fichier; elles sont prioritaires.
-    config = {
-      portainer: {
-        url: process.env.PORTAINER_URL || fileConfig.portainer?.url || null,
-        api_key: process.env.PORTAINER_API_KEY || fileConfig.portainer?.api_key || null,
-        endpoint_id: process.env.PORTAINER_ENDPOINT_ID || fileConfig.portainer?.endpoint_id || '1'
-      },
-      docker_hub: {
-        username: process.env.DOCKERHUB_USERNAME || fileConfig.docker_hub?.username || null,
-        password: process.env.DOCKERHUB_PASSWORD || fileConfig.docker_hub?.password || null,
-        token: process.env.DOCKERHUB_TOKEN || fileConfig.docker_hub?.token || null
-      },
-      registries: {
-        github: { token: process.env.GITHUB_TOKEN || fileConfig.registries?.github?.token || null },
-        gitlab: { token: process.env.GITLAB_TOKEN || fileConfig.registries?.gitlab?.token || null },
-        quay: { token: process.env.QUAY_TOKEN || fileConfig.registries?.quay?.token || null }
-      },
-      notifications: {
-        telegram: {
-          enabled: process.env.TELEGRAM_ENABLED === 'true' || fileConfig.notifications?.telegram?.enabled || false,
-          token: process.env.TELEGRAM_TOKEN || fileConfig.notifications?.telegram?.token || null,
-          chat_id: process.env.TELEGRAM_CHAT_ID || fileConfig.notifications?.telegram?.chat_id || null,
-          parse_mode: fileConfig.notifications?.telegram?.parse_mode || 'HTML'
-        },
-        gotify: {
-          enabled: process.env.GOTIFY_ENABLED === 'true' || fileConfig.notifications?.gotify?.enabled || false,
-          url: process.env.GOTIFY_URL || fileConfig.notifications?.gotify?.url || null,
-          token: process.env.GOTIFY_TOKEN || fileConfig.notifications?.gotify?.token || null,
-          priority: fileConfig.notifications?.gotify?.priority || 5
-        }
-      },
-      settings: {
-        check_interval: fileConfig.settings?.check_interval || 86400000,
-        notification_cooldown: fileConfig.settings?.notification_cooldown || 3600000
-      }
-    };
-  } catch (error) {
-    console.log('⚠ Impossible de charger la configuration:', error.message);
+    console.log('Fichier de configuration lu; les valeurs sensibles sont masquées.');
+  } else {
+    console.warn('Aucun fichier de configuration trouvé dans /config ou dans les chemins locaux.');
   }
+
+  function getConfigValue(name, envName, fileValue, defaultValue) {
+    const envValue = envName ? process.env[envName] : undefined;
+    if (envValue !== undefined && envValue !== '') {
+      console.log(`Configuration ${name}: variable ${envName}`);
+      return envValue;
+    }
+    if (fileValue !== undefined && fileValue !== null && fileValue !== '') {
+      console.log(`Configuration ${name}: fichier`);
+      return fileValue;
+    }
+    console.log(`Configuration ${name}: valeur par défaut`);
+    return defaultValue;
+  }
+
+  function getBooleanConfigValue(name, envName, fileValue, defaultValue) {
+    const value = getConfigValue(name, envName, fileValue, defaultValue);
+    return typeof value === 'string' ? value.toLowerCase() === 'true' : Boolean(value);
+  }
+
+  config = {
+    portainer: {
+      url: getConfigValue('portainer.url', 'PORTAINER_URL', fileConfig.portainer?.url, null),
+      api_key: getConfigValue('portainer.api_key', 'PORTAINER_API_KEY', fileConfig.portainer?.api_key, null),
+      endpoint_id: getConfigValue('portainer.endpoint_id', 'PORTAINER_ENDPOINT_ID', fileConfig.portainer?.endpoint_id, '1')
+    },
+    docker_hub: {
+      username: getConfigValue('docker_hub.username', 'DOCKERHUB_USERNAME', fileConfig.docker_hub?.username, null),
+      password: getConfigValue('docker_hub.password', 'DOCKERHUB_PASSWORD', fileConfig.docker_hub?.password, null),
+      token: getConfigValue('docker_hub.token', 'DOCKERHUB_TOKEN', fileConfig.docker_hub?.token, null)
+    },
+    registries: {
+      github: { token: getConfigValue('registries.github.token', 'GITHUB_TOKEN', fileConfig.registries?.github?.token, null) },
+      gitlab: { token: getConfigValue('registries.gitlab.token', 'GITLAB_TOKEN', fileConfig.registries?.gitlab?.token, null) },
+      quay: { token: getConfigValue('registries.quay.token', 'QUAY_TOKEN', fileConfig.registries?.quay?.token, null) }
+    },
+    notifications: {
+      telegram: {
+        enabled: getBooleanConfigValue('notifications.telegram.enabled', 'TELEGRAM_ENABLED', fileConfig.notifications?.telegram?.enabled, false),
+        token: getConfigValue('notifications.telegram.token', 'TELEGRAM_TOKEN', fileConfig.notifications?.telegram?.token, null),
+        chat_id: getConfigValue('notifications.telegram.chat_id', 'TELEGRAM_CHAT_ID', fileConfig.notifications?.telegram?.chat_id, null),
+        parse_mode: getConfigValue('notifications.telegram.parse_mode', null, fileConfig.notifications?.telegram?.parse_mode, 'HTML')
+      },
+      gotify: {
+        enabled: getBooleanConfigValue('notifications.gotify.enabled', 'GOTIFY_ENABLED', fileConfig.notifications?.gotify?.enabled, false),
+        url: getConfigValue('notifications.gotify.url', 'GOTIFY_URL', fileConfig.notifications?.gotify?.url, null),
+        token: getConfigValue('notifications.gotify.token', 'GOTIFY_TOKEN', fileConfig.notifications?.gotify?.token, null),
+        priority: getConfigValue('notifications.gotify.priority', null, fileConfig.notifications?.gotify?.priority, 5)
+      }
+    },
+    settings: {
+      check_interval: getConfigValue('settings.check_interval', null, fileConfig.settings?.check_interval, 86400000),
+      notification_cooldown: getConfigValue('settings.notification_cooldown', null, fileConfig.settings?.notification_cooldown, 3600000)
+    }
+  };
 }
 
 // État de la connexion Docker
@@ -1679,6 +1715,7 @@ app.get('/{*path}', (req, res, next) => {
 
 // Démarrer le serveur
 try {
+  loadConfig();
   initDocker();
   
   // Mettre à jour le cache des services régulièrement
@@ -1716,10 +1753,6 @@ try {
     }
   }, config.settings.check_interval);
   
-  // Charger la configuration des notifications
-  // Charger la configuration
-  loadConfig();
-
   app.listen(PORT, () => {
     console.log(`✓ Serveur démarré sur le port ${PORT}`);
     console.log(`  Accès à l'API: http://localhost:${PORT}/api/health`);
